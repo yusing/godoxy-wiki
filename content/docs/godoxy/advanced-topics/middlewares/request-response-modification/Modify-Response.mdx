@@ -19,7 +19,8 @@ description: Modify response headers
 
 <Callout type="info">
   Variables are expanded at runtime using the syntax `$variable_name` or
-  `$function_name(args)`.
+  `$function_name(args)`. Function arguments support nested variable
+  expressions (for example `$url_request_uri($resp_header(Location))`).
 
 Use `$$` in docker labels to escape the `$` character.
 
@@ -53,6 +54,10 @@ Use `$$` in docker labels to escape the `$` character.
 | **Dynamic**  | `header(name)`        | Get header value      |
 |              | `resp_header(name)`   | Get response header   |
 |              | `arg(name)`           | Get query param       |
+|              | `url_path(url)`       | Escaped URL path      |
+|              | `url_request_uri(url)`| URL path + query (or opaque part) |
+|              | `url_host(url)`       | URL host (with port)  |
+|              | `url_scheme(url)`     | URL scheme            |
 
 ## Examples
 
@@ -96,4 +101,16 @@ myapp:
       add_headers:
         X-Custom: value1, value2
       hide_headers: X-Real-IP, X-Forwarded-For
+```
+
+### Rewriting Upstream `Location` Headers
+
+```yaml
+myapp:
+  middlewares:
+    modify_response:
+      bypass:
+        - "!status 3xx"
+      set_headers:
+        Location: https://app.example.com$url_request_uri($resp_header(Location))
 ```
