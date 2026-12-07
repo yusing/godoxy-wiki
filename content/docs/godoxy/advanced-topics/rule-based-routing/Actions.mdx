@@ -30,7 +30,7 @@ description: Actions are the command lines inside `{ ... }`. In YAML, the same c
 | `handle`                   | `<name>`                                | true        | Dispatch request to a registered in-process HTTP handler                                    | `handle api`                                            |
 | `proxy`                    | `<url \| path>`                         | true        | Proxy request to absolute or relative path                                                  | `proxy http://backend:8080`                             |
 | `route`                    | `<route_name>`                          | true        | Route request to another route                                                              | `route app-backend`                                     |
-| `redirect`                 | `<url \| path>`                         | true        | Redirect to absolute or relative path                                                       | `redirect /login`                                       |
+| `redirect`                 | `<url \| path>`                         | true        | Redirect to absolute or relative path (supports request-phase variables)                    | `redirect /v2$req_uri`                                  |
 | `error`                    | `<status> <template>`                   | true        | Return error response                                                                       | `error 403 "Forbidden"`                                 |
 | `require_basic_auth`       | `<realm>`                               | true        | Set `WWW-Authenticate` header and return 401                                                | `require_basic_auth "Admin"`                            |
 | `serve_file`               | `<path>`                                | true        | Serve one local file                                                                        | `serve_file /static/favicon.ico`                        |
@@ -153,8 +153,10 @@ Use `handle` when the target is an HTTP handler already registered inside GoDoxy
 
 ## Template Variables
 
-Template variables can be used in `error`, `log`, `notify`, `set`, and `add` commands, including the
-`set body` and `set resp_body` targets. Variables are expanded at runtime using the syntax `$variable_name` or `$function_name(args)`.
+Template variables can be used in `error`, `log`, `notify`, `set`, `add`, and `redirect` (request-phase variables only) commands, including the
+`set body` and `set resp_body` targets. Variables are expanded at runtime using the syntax `$variable_name` or `$function_name(args)`. Use `$$` to write a literal `$`.
+
+For `redirect`, response-phase variables (such as `$status_code` and `$resp_header`) are rejected at parse time. Expanded targets must be absolute HTTP(S) URLs or root-relative paths starting with a single `/` (empty, protocol-relative `//host`, or non-HTTP(S) results return HTTP 500 without a `Location` header).
 
 ## Static Variables
 
@@ -287,6 +289,21 @@ Mask a sensitive value, showing only the first 2 and last 2 characters with aste
   - `$redacted($header(Authorization))` → `Be************ne` (redacts the Authorization header value)
   - `$redacted($cookie(session_id))` → `ab****23`
 
+### URL Components: `$url_path(url)`, `$url_request_uri(url)`, `$url_host(url)`, `$url_scheme(url)`
+
+Parse a URL (after expanding nested variable expressions) and extract a single component. Empty or unparsable inputs return an empty string.
+
+- `$url_path(url)` — Escaped path component (`EscapedPath()`), preserving percent-encoding such as `%2F`; returns `/` when a URL has an authority or opaque part but no path
+- `$url_request_uri(url)` — `RequestURI()`: escaped path and query for hierarchical URLs, or the opaque part otherwise (drops `#fragment`)
+- `$url_host(url)` — Host including port when present; empty for path-relative references, host for protocol-relative references
+- `$url_scheme(url)` — URL scheme; empty for relative references (including protocol-relative)
+
+- **Example**:
+  - `$url_request_uri($resp_header(Location))` → `/app/login?next=%2Fhome`
+  - `$url_path(https://upstream:8080/a%2Fb/c)` → `/a%2Fb/c`
+  - `$url_host($resp_header(Location))` → `upstream:8080`
+  - `$url_scheme($resp_header(Location))` → `https`
+
 Request-body templates must use request data to run before the upstream.
 Using response variables schedules the action after the upstream, too late to
 change the forwarded request.
@@ -317,4 +334,14 @@ set body "Request: $req_method $req_path"
 
 # Response body with request and response info
 set resp_body "Request: $req_method $req_url\nResponse: $status_code"
+
+# Rewrite upstream absolute redirect Location to keep the client on the entry host
+status 3xx {
+  set resp_header Location https://app.example.com$url_request_uri($resp_header(Location))
+}
+
+# Dynamic redirect target preserving the request URI
+path glob("/old/*") {
+  redirect /v2$req_uri
+}
 ```
