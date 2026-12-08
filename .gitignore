@@ -3,6 +3,7 @@
 
 # generated content
 .source
+/versions/
 
 # test & build
 /coverage

@@ -17,6 +17,21 @@ export const docs = defineDocs({
   },
 });
 
+// Docs of past GoDoxy release lines, one folder per line (e.g. versions/content/v0.34),
+// fetched at build time by scripts/sync-versions.mjs.
+export const versions = defineDocs({
+  dir: "versions/content",
+  docs: {
+    schema: pageSchema,
+    postprocess: {
+      includeProcessedMarkdown: true,
+    },
+  },
+  meta: {
+    schema: metaSchema,
+  },
+});
+
 export default defineConfig({
   mdxOptions: {
     remarkPlugins: [remarkMdxMermaid],

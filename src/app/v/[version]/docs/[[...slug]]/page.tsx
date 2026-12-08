@@ -9,14 +9,17 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { LLMCopyButton, ViewOptions } from "@/components/ai/page-actions";
 import { APIPage } from "@/components/api-page";
-import { gitConfig } from "@/lib/layout.shared";
-import { getPageImage, source } from "@/lib/source";
+import { getPageImage, getSource, getSourceUrl } from "@/lib/source";
+import { latestVersion } from "@/lib/versions";
 import { getMDXComponents } from "@/mdx-components";
 
-export default async function Page(props: PageProps<"/docs/[[...slug]]">) {
-  const params = await props.params;
-  const page = source.getPage(params.slug);
-  if (!page) notFound();
+export default async function Page(
+  props: PageProps<"/v/[version]/docs/[[...slug]]">,
+) {
+  const { version, slug } = await props.params;
+  const source = getSource(version);
+  const page = source?.getPage(slug);
+  if (!source || !page) notFound();
 
   if (page.data.type === "openapi") {
     return (
@@ -41,7 +44,7 @@ export default async function Page(props: PageProps<"/docs/[[...slug]]">) {
         <LLMCopyButton markdownUrl={`${page.url}.mdx`} />
         <ViewOptions
           markdownUrl={`${page.url}.mdx`}
-          githubUrl={`https://github.com/${gitConfig.user}/${gitConfig.repo}/blob/${gitConfig.branch}/content/docs/${page.path}`}
+          githubUrl={getSourceUrl(version, page)}
         />
       </div>
       <DocsBody>
@@ -56,22 +59,29 @@ export default async function Page(props: PageProps<"/docs/[[...slug]]">) {
   );
 }
 
-export async function generateStaticParams() {
-  return source.generateParams();
+// Only the latest docs are prerendered. Past versions never change, so each of
+// their pages renders on its first request and stays cached for the deployment.
+export function generateStaticParams() {
+  return [latestVersion].flatMap((version) =>
+    (getSource(version)?.generateParams() ?? []).map((params) => ({
+      ...params,
+      version,
+    })),
+  );
 }
 
 export async function generateMetadata(
-  props: PageProps<"/docs/[[...slug]]">,
+  props: PageProps<"/v/[version]/docs/[[...slug]]">,
 ): Promise<Metadata> {
-  const params = await props.params;
-  const page = source.getPage(params.slug);
+  const { version, slug } = await props.params;
+  const page = getSource(version)?.getPage(slug);
   if (!page) notFound();
 
   return {
     title: page.data.title,
     description: page.data.description,
     openGraph: {
-      images: getPageImage(page).url,
+      images: getPageImage(version, page).url,
     },
   };
 }
