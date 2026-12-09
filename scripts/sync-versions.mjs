@@ -93,6 +93,50 @@ function fetchTrees(remote, refs) {
   git("fetch", "--quiet", "--depth=1", "--filter=blob:none", remote, ...refs);
 }
 
+// A stale gitlink can point at an object the remote no longer serves. Retry
+// the batch without explicitly rejected object IDs; transport/auth failures
+// must still fail the build rather than silently publishing older docs.
+function fetchPinnedObjects(remote, commits, treeOnly = false) {
+  let remaining = [...new Set(commits)];
+  while (remaining.length > 0) {
+    const result = spawnSync(
+      "git",
+      [
+        "--git-dir",
+        cacheDir,
+        "fetch",
+        "--quiet",
+        "--depth=1",
+        ...(treeOnly ? ["--filter=blob:none"] : []),
+        remote,
+        ...remaining,
+      ],
+      { encoding: "utf8", env: { ...process.env, LC_ALL: "C" } },
+    );
+    if (result.error) throw result.error;
+    if (result.status === 0) return new Set(remaining);
+    const stderr = result.stderr ?? "";
+    const denied = new Set(
+      [
+        ...stderr.matchAll(
+          /(?:not our ref|unadvertised object)\s+([a-f0-9]{40}(?:[a-f0-9]{24})?)\b/gi,
+        ),
+      ].map(([, sha]) => sha.toLowerCase()),
+    );
+    const next = remaining.filter((sha) => !denied.has(sha));
+    if (next.length === remaining.length) {
+      throw new Error(
+        `fetching pinned objects from ${remote} failed:\n${stderr.trim()}`,
+      );
+    }
+    for (const sha of remaining.filter((sha) => denied.has(sha))) {
+      console.warn(`[versions] ${remote} does not serve pinned object ${sha}`);
+    }
+    remaining = next;
+  }
+  return new Set();
+}
+
 function wikiCommits(lines) {
   fetchTrees(
     "godoxy",
@@ -106,15 +150,17 @@ function wikiCommits(lines) {
       if (webui) webuiPins.set(line, webui);
     }
   }
-  fetchTrees("webui", [...new Set(webuiPins.values())]);
+  const availableWebui = fetchPinnedObjects("webui", webuiPins.values(), true);
   for (const [line, webui] of webuiPins) {
-    line.commit = gitlink(webui, "wiki");
+    if (availableWebui.has(webui)) line.commit = gitlink(webui, "wiki");
   }
   const pinned = lines.filter((line) => line.commit);
-  const commits = [...new Set(pinned.map(({ commit }) => commit))];
-  if (commits.length > 0)
-    git("fetch", "--quiet", "--depth=1", "wiki", ...commits);
+  const availableWiki = fetchPinnedObjects(
+    "wiki",
+    pinned.map(({ commit }) => commit),
+  );
   return pinned.filter(({ tag, commit }) => {
+    if (!availableWiki.has(commit)) return false;
     const entries = git("ls-tree", commit, "content/docs", "public/api.json");
     const hasDocs = /^040000 tree [a-f0-9]+\tcontent\/docs$/m.test(entries);
     const hasApi = /^100(?:644|755) blob [a-f0-9]+\tpublic\/api\.json$/m.test(
