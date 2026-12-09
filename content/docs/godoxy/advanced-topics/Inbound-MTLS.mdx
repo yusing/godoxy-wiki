@@ -63,6 +63,7 @@ services:
 
 ## Practical Notes
 
+- Cleartext HTTP requests (on `HTTP_ADDR`) are rejected whenever an entrypoint-wide or per-route `inbound_mtls_profile` applies.
 - A missing or untrusted client certificate fails during the **TLS handshake** (no HTTP response is returned).
 - Go's TLS stack does not perform CRL/OCSP revocation checks here.
 - After rotating CA files on disk, **reload or restart** GoDoxy so the CA trust pools rebuild.

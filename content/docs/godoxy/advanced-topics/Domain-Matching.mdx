@@ -86,10 +86,15 @@ used. Nondefault listener ports are included. Routes on dedicated HTTPS ports
 use those ports. External port or protocol translation is not inferred.
 Excluded routes and TCP/UDP streams do not have public HTTP URLs.
 
-The dashboard uses the first URL in configuration order unless `homepage.url`
-overrides it. With no match domains, dotted aliases are used as-is. Undotted
-aliases have no API `public_urls`, but dashboard links still use the requesting
-browser's hostname and protocol.
+Dashboard links (`/api/v1/homepage/items`) derive from the incoming request's
+scheme and host unless `homepage.url` overrides them. GoDoxy resolves the base
+domain against `match_domains` (or strips the leading subdomain) and treats a
+dotted alias as an FQDN only when it matches a configured domain, so dotted
+short aliases keep their base domain. Requests made by IP address or `localhost`
+fall back to the route's first computed `public_urls` entry. This keeps
+dashboard links working behind upstream reverse proxies, tunnels, non-default
+ports, and multi-domain setups while leaving `/api/v1/route/list` and
+`/api/v1/route/:which` `public_urls` unchanged.
 
 ## Priority
 

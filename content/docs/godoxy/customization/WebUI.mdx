@@ -4,10 +4,22 @@ description: Customize app names, icons, categories, descriptions, and visibilit
 ---
 
 <Callout type="info">
-  You can edit, hide, or unhide any app directly in the WebUI by right-clicking
-  its card, or double-click a category header to rename it. WebUI edits take
-  precedence over Docker labels and route files.
+  You can edit, favorite, hide, or unhide any app directly in the WebUI by
+  right-clicking its card (or using the touch menu on mobile), and assign or
+  create categories from the edit dialog. WebUI edits take precedence over
+  Docker labels and route files.
 </Callout>
+
+## Workspaces and Preferences
+
+The embedded WebUI provides six workspaces from the title bar, plus a command palette (`Cmd/Ctrl + K`) and a **Docs** link that opens `docs.godoxy.dev` for your running GoDoxy version:
+
+- **Apps**: System stats bar, categorized app launcher with favorites, keyboard navigation, and the live **Events** feed.
+- **Config**: Split-pane configuration editor for `config.yml`, include files, and middleware compose files with schema validation and live YAML editing.
+- **Routes**: Per-route uptime bars, latency charts, container/Proxmox stats, lifecycle controls, and real-time logs.
+- **Playground**: Interactive CodeMirror editor for testing routing rules against mock requests and responses, with a built-in quick reference.
+- **Servers**: Multi-node server and agent telemetry (CPU, memory, disk I/O, network, sensors, and GPU usage).
+- **Settings**: Theme, language, temperature unit, and WebUI preferences. The interface supports **English**, **Simplified Chinese (`zh-CN`)**, and **Traditional Chinese (`zh-TW`)**, selectable from the title bar or Settings and synchronized across tabs.
 
 ## Properties
 
@@ -18,11 +30,11 @@ Configure dashboard metadata in Docker labels (`proxy.<alias>.homepage`), route 
 | `show` | Show or hide the card on the dashboard | `true` | boolean |
 | `name` | Display name | Sanitized alias | string |
 | `icon` | Icon reference (see below) | Auto-detected | preset, URL, or relative path |
-| `url` | Override click target URL | First public URL | absolute URL |
+| `url` | Override click target URL | Derived from request host | absolute URL |
 | `category` | Dashboard section name | Auto-detected (`Docker` / `Others` fallback) | string |
 | `description` | Short subtitle | Empty | string |
 
-Click URLs default to the route's first computed public URL — see [Public URLs and dashboard links](../advanced-topics/Domain-Matching#public-urls-and-dashboard-links).
+Click URLs default to the incoming request's scheme and host (falling back to the route's first computed public URL for IP or localhost requests). See [Public URLs and dashboard links](../advanced-topics/Domain-Matching#public-urls-and-dashboard-links).
 
 ## Icons & Auto-Detection
 

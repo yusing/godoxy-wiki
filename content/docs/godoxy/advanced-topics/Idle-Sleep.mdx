@@ -20,7 +20,7 @@ flowchart LR
 
 - **HTML navigations**: GoDoxy immediately serves a loading page that streams wake progress over Server-Sent Events (SSE) and refreshes once the app is ready. Closing the browser tab does not cancel the in-progress wake.
 - **Non-HTML requests (APIs, webhooks, TCP/UDP) or `no_loading_page: true`**: GoDoxy holds the connection until the container is ready (up to `wake_timeout`) and then proxies the original request.
-- All start, ready, sleep, pause, and error transitions appear in the WebUI **Live Activity** feed.
+- All start, ready, sleep, pause, and error transitions appear in the WebUI **Events** feed.
 
 ## Quick Setup (Docker Compose)
 
