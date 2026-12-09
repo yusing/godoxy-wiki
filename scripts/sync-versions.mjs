@@ -2,10 +2,9 @@
 // Fetches the docs that each GoDoxy release line pinned, so the site can serve
 // the docs matching a user's running version (see src/proxy.ts).
 //
-// For every release line (v0.34, v0.33, ...) the newest tag decides the docs:
-// the tag pins godoxy-wiki as the `wiki` submodule, or, in releases before that
-// existed, as `webui` -> `wiki`. Lines without a pin are skipped.
-//
+// For each release line, use the newest tag with a usable wiki pin.
+// Older tags may pin it through webui -> wiki. If no tag in the line has
+// both docs content and an API schema, omit that line.
 // Output (ignored by Git):
 //   versions/content/<line>/  docs content, read by the `versions` collection
 //   versions/api/<line>.json  OpenAPI schema for the API reference
@@ -48,23 +47,37 @@ function initCache() {
   }
 }
 
-/** Newest release tag of each release line, newest line first. */
-function latestTagPerLine() {
+/** Release candidates grouped by line, newest first at both levels. */
+export function releaseCandidates(tags) {
   const lines = new Map();
-  for (const line of git("ls-remote", "--tags", "--refs", "godoxy").split(
-    "\n",
-  )) {
-    const tag = line.split("\t")[1]?.replace("refs/tags/", "");
+  for (const tag of tags) {
     const match = tag?.match(releaseTag);
     if (!match) continue;
     const [gen, major, minor] = match.slice(1).map(Number);
     const id = `v${gen}.${major}`;
-    const current = lines.get(id);
-    if (!current || minor > current.minor) {
-      lines.set(id, { id, tag, gen, major, minor });
-    }
+    const group = lines.get(id) ?? [];
+    group.push({ id, tag, gen, major, minor });
+    lines.set(id, group);
   }
-  return [...lines.values()].sort((a, b) => b.gen - a.gen || b.major - a.major);
+  const groups = [...lines.values()];
+  for (const group of groups) group.sort((a, b) => b.minor - a.minor);
+  return groups.sort((a, b) => b[0].gen - a[0].gen || b[0].major - a[0].major);
+}
+
+/** Resolve one candidate per unresolved line per round, in release-line order. */
+export function selectWikiLines(groups, resolve) {
+  const selected = new Map();
+  const maxDepth = Math.max(0, ...groups.map((group) => group.length));
+  for (let depth = 0; depth < maxDepth; depth++) {
+    const pending = groups
+      .map((group) => group[depth])
+      .filter((line) => line && !selected.has(line.id));
+    if (pending.length === 0) break;
+    for (const line of resolve(pending)) selected.set(line.id, line);
+  }
+  return groups.flatMap(([{ id }]) =>
+    selected.has(id) ? [selected.get(id)] : [],
+  );
 }
 
 /** Commit of the gitlink at `path` in `treeish`, or undefined. */
@@ -97,7 +110,23 @@ function wikiCommits(lines) {
   for (const [line, webui] of webuiPins) {
     line.commit = gitlink(webui, "wiki");
   }
-  return lines.filter((line) => line.commit);
+  const pinned = lines.filter((line) => line.commit);
+  const commits = [...new Set(pinned.map(({ commit }) => commit))];
+  if (commits.length > 0)
+    git("fetch", "--quiet", "--depth=1", "wiki", ...commits);
+  return pinned.filter(({ tag, commit }) => {
+    const entries = git("ls-tree", commit, "content/docs", "public/api.json");
+    const hasDocs = /^040000 tree [a-f0-9]+\tcontent\/docs$/m.test(entries);
+    const hasApi = /^100(?:644|755) blob [a-f0-9]+\tpublic\/api\.json$/m.test(
+      entries,
+    );
+    if (!hasDocs || !hasApi) {
+      console.warn(
+        `[versions] ${tag}: wiki ${commit.slice(0, 7)} lacks docs or API schema`,
+      );
+    }
+    return hasDocs && hasApi;
+  });
 }
 
 function exportDocs(line) {
@@ -106,8 +135,10 @@ function exportDocs(line) {
   // content/docs/<path> -> versions/content/<line>/<path>. Images make the
   // archive too large to buffer, so git writes straight into tar.
   const archive = spawnSync(
-    "sh",
+    "bash",
     [
+      "-o",
+      "pipefail",
       "-c",
       'git --git-dir "$0" archive --format=tar "$1" content/docs | tar -x -C "$2" --strip-components=2',
       cacheDir,
@@ -147,9 +178,20 @@ function main() {
   }
 
   initCache();
-  const lines = wikiCommits(latestTagPerLine());
-  const commits = [...new Set(lines.map(({ commit }) => commit))];
-  git("fetch", "--quiet", "--depth=1", "wiki", ...commits);
+  const tags = git("ls-remote", "--tags", "--refs", "godoxy")
+    .split("\n")
+    .map((line) => line.split("\t")[1]?.replace("refs/tags/", ""));
+  const groups = releaseCandidates(tags);
+  const lines = selectWikiLines(groups, wikiCommits);
+  const selected = new Map(lines.map((line) => [line.id, line]));
+  for (const [latest] of groups) {
+    const fallback = selected.get(latest.id);
+    if (fallback && fallback.tag !== latest.tag) {
+      console.warn(
+        `[versions] ${latest.tag} has no usable wiki pin; retaining ${fallback.tag}`,
+      );
+    }
+  }
 
   mkdirSync(apiDir, { recursive: true });
   for (const line of lines) {
@@ -161,4 +203,9 @@ function main() {
   writeManifest(lines);
 }
 
-main();
+if (
+  process.argv[1] &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
+  main();
+}
