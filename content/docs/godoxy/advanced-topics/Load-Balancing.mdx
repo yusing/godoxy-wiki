@@ -15,7 +15,12 @@ Routes that share the same `load_balance.link` name are grouped into a single HT
 | Property | Description | Default | Values |
 | --- | --- | --- | --- |
 | `link` | Shared load-balancer group name (becomes the route alias) | **Required** | string |
-| `mode` | Distribution strategy | `round_robin` | `round_robin`, `least_conn`, `ip_hash` |
+| `mode` | Distribution strategy | `round_robin` | `round_robin`, `least_conn`, `ip_hash`, `failover`, `lowest_latency` |
+| `weight` | Relative traffic weight for this backend | `0` | integer (`0`-`100`) |
+| `priority` | Failover priority tier (lower value means higher priority) | `0` | integer (`>= 0`) |
+| `prefer_local` | Prefer healthy local backends over remote agent backends | `false` | boolean |
+| `failback_delay` | Cooldown duration before failing back to a recovered higher-priority backend | `0s` | Go duration |
+| `retry_on_connect` | Retry the next healthy backend when dialing fails before a response is sent | `false` | boolean |
 | `sticky` | Pin clients to a backend via cookie | `false` | boolean |
 | `sticky_max_age` | Sticky session cookie lifetime | `1h` | Go duration |
 
@@ -23,6 +28,8 @@ Choose a mode:
 - **`round_robin`**: Evenly cycles through healthy backends (best default for identical instances).
 - **`least_conn`**: Picks the backend with the fewest active connections (best for slow or uneven workloads).
 - **`ip_hash`**: Hashes the client IP to keep a client on the same backend. If GoDoxy sits behind Cloudflare or another proxy, enable [Real IP](middlewares/ip-resolution/Real-IP) or [Cloudflare Real IP](middlewares/ip-resolution/Cloudflare-Real-IP) first.
+- **`failover`**: Routes traffic to the highest-priority healthy backend tier (lowest `priority` value) and automatically fails over to the next tier if all higher-priority backends become unhealthy. Set `failback_delay` to prevent flapping while a recovered primary stabilizes.
+- **`lowest_latency`**: Routes traffic to the healthy backend with the lowest measured health-check latency. Combine with `prefer_local: true` to keep traffic on the local host whenever a local backend is healthy.
 
 ## Examples
 
@@ -63,4 +70,48 @@ api-2:
     mode: least_conn
 ```
 
-Across multi-node setups, assign the same `load_balance.link` on containers running on different `godoxy-agent` hosts to balance across servers automatically. Pair load-balanced backends with [Health Monitoring](Health-Monitoring) so unhealthy instances are removed from rotation automatically.
+### Multi-Node High Availability with `godoxy-agent`
+
+Assign the same `load_balance.link` on containers across your primary host and remote `godoxy-agent` nodes, using `mode: failover`, `priority`, `prefer_local`, `failback_delay`, and `retry_on_connect` for automatic active-passive failover:
+
+```yaml
+# Primary node (local Docker host)
+services:
+  app:
+    image: ghcr.io/example/app:latest
+    labels:
+      proxy.app-primary.load_balance: |
+        link: app
+        mode: failover
+        priority: 0
+        prefer_local: true
+        failback_delay: 30s
+        retry_on_connect: true
+      proxy.app-primary.healthcheck.path: /healthz
+      proxy.app-primary.healthcheck.interval: 5s
+    expose:
+      - "8080"
+```
+
+```yaml
+# Secondary node (running godoxy-agent)
+services:
+  app:
+    image: ghcr.io/example/app:latest
+    labels:
+      proxy.app-secondary.load_balance: |
+        link: app
+        mode: failover
+        priority: 10
+        prefer_local: true
+        failback_delay: 30s
+        retry_on_connect: true
+      proxy.app-secondary.healthcheck.path: /healthz
+      proxy.app-secondary.healthcheck.interval: 5s
+    expose:
+      - "8080"
+```
+
+While the primary node is healthy, all requests go to `app-primary` (`priority: 0`). If a dial error occurs before the primary health check flips, `retry_on_connect: true` retries the request against `app-secondary` (`priority: 10`). Once `app-primary` recovers and stays healthy for `failback_delay` (`30s`), traffic returns to the primary node.
+
+Across multi-node setups, assign the same `load_balance.link` on containers running on different `godoxy-agent` hosts to balance or fail over across servers automatically. Pair load-balanced backends with [Health Monitoring](Health-Monitoring) so unhealthy instances are removed from rotation automatically.
