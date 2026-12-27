@@ -106,6 +106,12 @@ myapp:
         - remote 192.168.0.0/16
 ```
 
+For a path-based exemption, use a canonical path. For example, the rule
+above skips OIDC for `/api/items`, but not for `/api/./items`. Dot segments,
+repeated slashes, semicolons, backslashes and encoded dots or slashes
+prevent a path exemption, even with `!path`. An independent rule such as
+`remote` can still skip the middleware.
+
 ## Entrypoint Overlay Promotion
 
 If a middleware (such as `oidc` or `cidr_whitelist`) is already active on `entrypoint.middlewares`, you can add **per-route bypass rules** without duplicating or re-evaluating the middleware:
